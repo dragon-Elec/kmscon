@@ -1,0 +1,34 @@
+Source: kmscon
+Section: utils
+Priority: optional
+Maintainer: Ray <dragonroarholy@gmail.com>
+Build-Depends:
+ debhelper-compat (= 13),
+ check,
+ docbook-xsl,
+ libdbus-1-dev,
+ libdrm-dev,
+ libegl1-mesa-dev,
+ libgbm-dev,
+ libgles-dev,
+ libpango1.0-dev,
+ libseat-dev,
+ libsystemd-dev,
+ libudev-dev,
+ libxkbcommon-dev,
+ meson (>= 1.1),
+ ncurses-bin,
+ ninja-build,
+ pkgconf,
+ systemd-dev,
+ xsltproc,
+ zlib1g-dev
+Standards-Version: 4.6.2
+Homepage: https://github.com/kmscon/kmscon
+
+Package: kmscon
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Description: Linux KMS/DRM based virtual console emulator
+ Userspace terminal emulator replacing the in-kernel VT using KMS/DRM,
+ xkbcommon, and Pango font rendering.

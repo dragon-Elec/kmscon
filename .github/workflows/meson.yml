@@ -6,53 +6,78 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check-format:
     name: Clang-format check
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
-    - name: Install clang-format
-      run: sudo apt-get update && sudo apt-get install -y clang-format-20
-    - name: Check format
-      run: clang-format-20 -n --Werror src/*.c src/*.h src/*/*.c src/*/*.h tests/*.c tests/*.h
+      - uses: actions/checkout@v4 # Pin to full commit SHA
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install -y clang-format-20
+      - name: Check format
+        run: clang-format-20 -n --Werror $(git ls-files '*.[ch]')
+
   meson-format:
-    name: meson format check
+    name: Meson format check
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
-    - name: Install meson
-      run: sudo pip install --break-system-packages meson
-    - name: Fix meson formatting
-      run: meson format --recursive --inplace
-    - name: Check for mistakes
-      run: |
-        if ! git diff --exit-code --color=always; then
-          echo "---"
-          echo "Please don't forget to run \`meson format --recursive --inplace\`"
-          exit 1
-        fi
+      - uses: actions/checkout@v4 # Pin to full commit SHA
+      - name: Install meson
+        run: sudo pip install --break-system-packages meson
+      - name: Check meson formatting
+        run: |
+          meson format --recursive --inplace
+          if ! git diff --exit-code --color=always; then
+            echo "Please run: meson format --recursive --inplace"
+            exit 1
+          fi
+
   build:
-    name: Ubuntu tests
+    name: Build & test (${{ matrix.name }})
     runs-on: ubuntu-latest
+    container:
+      image: ubuntu:24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: noble-libseat-pango
+            opts: -Dlibseat=enabled -Dfont_freetype=disabled -Dfont_pango=enabled -Ddocs=enabled -Dwerror=true
+          - name: noble-no-libseat
+            opts: -Dlibseat=disabled -Dfont_freetype=disabled -Dfont_pango=enabled -Ddocs=enabled -Dwerror=true
+          - name: noble-minimal
+            opts: -Dlibseat=disabled -Dvideo_drm3d=disabled -Drenderer_gltex=disabled -Dfont_freetype=disabled -Dfont_pango=disabled -Ddbus=disabled -Ddocs=disabled
     steps:
-    - uses: actions/checkout@v3
-    - name: Print env
-      run: |
-        echo github.event.action: ${{ github.event.action }}
-        echo github.event_name: ${{ github.event_name }}
-
-    - name: Install dependencies on Ubuntu
-      run: sudo apt-get update && sudo apt-get install -y meson check libudev-dev libxkbcommon-dev libdrm-dev libgbm-dev libegl1-mesa-dev libgles-dev libpango1.0-dev libsystemd-dev jq libseat-dev
-
-    - name: Configure Meson
-      run: meson setup -Dlibseat=enabled build
-
-    - name: Build
-      working-directory: ./build
-      run: meson compile
-
-    - name: Test
-      working-directory: ./build
-      run: meson test
-
+      - name: Install git for checkout (base ubuntu image has no git)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@v4 # Pin to full commit SHA
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git build-essential \
+            check docbook-xsl libdbus-1-dev libdrm-dev libegl1-mesa-dev \
+            libgbm-dev libgles-dev libpango1.0-dev libseat-dev libsystemd-dev \
+            libudev-dev libxkbcommon-dev meson ncurses-bin ninja-build \
+            pkgconf systemd-dev xsltproc zlib1g-dev
+      - name: Fetch libtsm (v4.8.0)
+        run: |
+          git clone --depth 1 --branch v4.8.0 https://github.com/kmscon/libtsm.git subprojects/libtsm
+          rm -rf subprojects/libtsm/.git
+      - name: Configure
+        run: meson setup --wrap-mode=nodownload ${{ matrix.opts }} build
+      - name: Build
+        run: meson compile -C build
+      - name: Test
+        run: meson test -C build --print-errorlogs

@@ -1,0 +1,113 @@
+name: Build Noble DEB
+
+on:
+  push:
+    tags:
+      - 'v10.*'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git tag or ref to package'
+        default: 'v10.1.3'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deb-noble:
+    name: Ubuntu 24.04 (noble) DEB
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      DEBFULLNAME: Ray
+      DEBEMAIL: dragonroarholy@gmail.com
+    steps:
+      - name: Install git for checkout (base ubuntu image has no git)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+      - name: Checkout source
+        uses: actions/checkout@v4 # Pin to full commit SHA before merging
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Install build & packaging dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git \
+            build-essential debhelper devscripts dpkg-dev \
+            check docbook-xsl libdbus-1-dev libdrm-dev libegl1-mesa-dev \
+            libgbm-dev libgles-dev libpango1.0-dev libseat-dev libsystemd-dev \
+            libudev-dev libxkbcommon-dev meson ncurses-bin ninja-build \
+            pkgconf systemd-dev xsltproc zlib1g-dev
+
+      - name: Fetch libtsm (v4.8.0) & create .orig.tar.xz
+        run: |
+          REF="${{ inputs.ref || github.ref_name }}"
+          VER="${REF#v}"
+          git clone --depth 1 --branch v4.8.0 https://github.com/kmscon/libtsm.git subprojects/libtsm
+          rm -rf subprojects/libtsm/.git
+          tar --exclude='./.git' --exclude='./debian' -cJf "../kmscon_${VER}.orig.tar.xz" .
+          if ! head -n1 debian/changelog | grep -q "(${VER}-"; then
+            dch -v "${VER}-1~noble1" -D noble --force-distribution "Automated build for ${REF}."
+          fi
+
+      - name: Build source & binary .deb packages
+        run: |
+          dpkg-buildpackage -us -uc
+          mkdir -p dist
+          mv ../kmscon_*.deb ../kmscon_*.dsc ../kmscon_*.tar.* ../kmscon_*.changes ../kmscon_*.buildinfo dist/
+          (cd dist && sha256sum * > SHA256SUMS)
+
+      - name: Smoke-test package install
+        run: |
+          DEB=$(find dist -maxdepth 1 -name 'kmscon_*.deb' ! -name '*-dbgsym_*' | head -n1)
+          test -n "$DEB"
+          apt-get install -y "./$DEB"
+          test -x /usr/bin/kmscon
+          test -f /usr/lib/pam.d/kmscon
+          test -f /lib/systemd/system/kmsconvt@.service || test -f /usr/lib/systemd/system/kmsconvt@.service
+          if ldd /usr/bin/kmscon | grep -q "not found"; then
+            echo "Missing shared libraries!" && ldd /usr/bin/kmscon && exit 1
+          fi
+          kmscon --help > /dev/null
+
+      - name: Upload DEB & source package artifacts
+        uses: actions/upload-artifact@v4 # Pin to full commit SHA
+        with:
+          name: kmscon-noble-deb
+          path: dist/
+
+  publish:
+    name: Create draft GitHub Release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: deb-noble
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download built artifacts
+        uses: actions/download-artifact@v4 # Pin to full commit SHA
+        with:
+          name: kmscon-noble-deb
+          path: dist/
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2 # Pin to full commit SHA
+        with:
+          subject-path: 'dist/*'
+
+      - name: Create draft release with assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" dist/* \
+            --draft \
+            --title "${{ github.ref_name }}" \
+            --generate-notes

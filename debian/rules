@@ -1,0 +1,25 @@
+#!/usr/bin/make -f
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all
+
+%:
+	dh $@ --buildsystem=meson
+
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		--wrap-mode=nodownload \
+		-Dlibseat=enabled \
+		-Dfont_freetype=disabled \
+		-Dfont_pango=enabled \
+		-Dfont_unifont=enabled \
+		-Dfont_psf=enabled \
+		-Dvideo_drm2d=enabled \
+		-Dvideo_drm3d=enabled \
+		-Dvideo_fbdev=enabled \
+		-Drenderer_gltex=enabled \
+		-Ddbus=enabled \
+		-Ddocs=enabled \
+		-Dtests=true \
+		-Dwerror=false
+
+override_dh_auto_test:
+	dh_auto_test -- --print-errorlogs
