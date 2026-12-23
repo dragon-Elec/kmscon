@@ -23,12 +23,12 @@ override_dh_auto_configure:
 
 
 override_dh_auto_install:
-	dh_auto_install --destdir=debian/tmp
+	dh_auto_install
 	# libtsm is bundled as a subproject for static linking; do not ship its
 	# development/shared-library outputs in the kmscon binary package.
-	rm -rf debian/tmp/usr/include/libtsm.h \
-	       debian/tmp/usr/lib/*/libtsm.so* \
-	       debian/tmp/usr/lib/*/pkgconfig/libtsm.pc
+	rm -rf debian/kmscon/usr/include/libtsm.h \
+	       debian/kmscon/usr/lib/*/libtsm.so* \
+	       debian/kmscon/usr/lib/*/pkgconfig/libtsm.pc
 
 override_dh_auto_test:
 	dh_auto_test -- --print-errorlogs
