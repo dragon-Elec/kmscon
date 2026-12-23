@@ -61,6 +61,7 @@ jobs:
           dpkg-buildpackage -us -uc
           mkdir -p dist
           mv ../kmscon_*.deb ../kmscon_*.dsc ../kmscon_*.tar.* ../kmscon_*.changes ../kmscon_*.buildinfo dist/
+          mv ../kmscon_*.ddeb dist/ 2>/dev/null || true
           (cd dist && sha256sum * > SHA256SUMS)
 
       - name: Smoke-test package install
@@ -98,16 +99,30 @@ jobs:
           name: kmscon-noble-deb
           path: dist/
 
+      - name: Prepare release assets
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          # GitHub rewrites '~' to '.' in release asset names; mirror that in
+          # the release copy so SHA256SUMS matches the uploaded filenames.
+          deb=$(find dist -maxdepth 1 -name 'kmscon_*.deb' ! -name '*-dbgsym_*' | head -n1)
+          test -n "$deb"
+          base=$(basename "$deb")
+          safe=$(printf '%s' "$base" | tr '~' '.')
+          cp "$deb" "release/$safe"
+          (cd release && sha256sum "$safe" > SHA256SUMS)
+          cat release/SHA256SUMS
+
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2 # Pin to full commit SHA
         with:
-          subject-path: 'dist/*'
+          subject-path: 'release/*'
 
       - name: Create draft release with assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" dist/* \
+          gh release create "${{ github.ref_name }}" release/* \
             --repo "${{ github.repository }}" \
             --draft \
             --title "${{ github.ref_name }}" \
