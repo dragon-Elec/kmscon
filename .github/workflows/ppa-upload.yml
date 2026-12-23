@@ -68,6 +68,7 @@ jobs:
           ls -l ../kmscon_*
 
       - name: Import GPG key and sign source package
+        shell: bash
         env:
           GPGKEY: ${{ secrets.PPA_GPG_KEY }}
           GPGKEYID: ${{ secrets.PPA_GPG_KEY_ID }}
@@ -80,6 +81,7 @@ jobs:
           gpg --verify ../kmscon_*_source.changes
 
       - name: dput to Launchpad PPA
+        shell: bash
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run != true }}
         run: |
           set -euo pipefail
