@@ -3,7 +3,7 @@ name: Upload source to Launchpad PPA
 on:
   push:
     tags:
-      - 'v10.*'
+      - 'v*'
   workflow_dispatch:
     inputs:
       ref:
@@ -26,6 +26,7 @@ env:
 jobs:
   ppa-source:
     name: Build, sign, upload source package
+    if: ${{ github.event_name != 'push' || !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     container:
       image: ubuntu:24.04

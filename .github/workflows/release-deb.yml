@@ -3,7 +3,7 @@ name: Build Noble DEB
 on:
   push:
     tags:
-      - 'v10.*'
+      - 'v*'
   workflow_dispatch:
     inputs:
       ref:
@@ -17,6 +17,7 @@ permissions:
 jobs:
   deb-noble:
     name: Ubuntu 24.04 (noble) DEB
+    if: ${{ github.event_name != 'push' || !contains(github.ref_name, '-') }}
     runs-on: ubuntu-latest
     container:
       image: ubuntu:24.04
@@ -85,7 +86,7 @@ jobs:
 
   publish:
     name: Create draft GitHub Release
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') && !contains(github.ref_name, '-')
     needs: deb-noble
     runs-on: ubuntu-latest
     permissions:
