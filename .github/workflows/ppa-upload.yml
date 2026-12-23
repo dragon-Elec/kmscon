@@ -1,0 +1,93 @@
+name: Upload source to Launchpad PPA
+
+on:
+  push:
+    tags:
+      - 'v10.*'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Git tag or ref to upload'
+        default: 'v10.1.3'
+        required: true
+      dry_run:
+        description: 'Build and sign source package but skip dput'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  DEBIAN_FRONTEND: noninteractive
+  DEBFULLNAME: Ray
+  DEBEMAIL: dragonroarholy@gmail.com
+
+jobs:
+  ppa-source:
+    name: Build, sign, upload source package
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:24.04
+    steps:
+      - name: Install git for checkout (base ubuntu image has no git)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates
+
+      - name: Checkout source
+        uses: actions/checkout@v4 # Pin to full commit SHA
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+
+      - name: Install build & upload dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential debhelper devscripts dpkg-dev dput-ng gnupg \
+            check docbook-xsl libdbus-1-dev libdrm-dev libegl1-mesa-dev \
+            libgbm-dev libgles-dev libpango1.0-dev libseat-dev libsystemd-dev \
+            libudev-dev libxkbcommon-dev meson ncurses-bin ninja-build \
+            pkgconf systemd-dev xsltproc zlib1g-dev
+
+      - name: Fetch libtsm (v4.8.0) & create .orig.tar.xz
+        run: |
+          REF="${{ inputs.ref || github.ref_name }}"
+          VER="${REF#v}"
+          git clone --depth 1 --branch v4.8.0 https://github.com/kmscon/libtsm.git subprojects/libtsm
+          rm -rf subprojects/libtsm/.git
+          tar --exclude='./.git' --exclude='./debian' -cJf "../kmscon_${VER}.orig.tar.xz" .
+          if ! head -n1 debian/changelog | grep -q "(${VER}-"; then
+            dch -v "${VER}-1~noble1" -D noble --force-distribution "Automated build for ${REF}."
+          fi
+
+      - name: Build source package
+        run: |
+          dpkg-buildpackage -S -sa -us -uc
+          ls -l ../kmscon_*
+
+      - name: Import GPG key and sign source package
+        env:
+          GPGKEY: ${{ secrets.PPA_GPG_KEY }}
+          GPGKEYID: ${{ secrets.PPA_GPG_KEY_ID }}
+        run: |
+          set -euo pipefail
+          test -n "$GPGKEY"
+          test -n "$GPGKEYID"
+          echo "$GPGKEY" | gpg --batch --import
+          debsign -k "$GPGKEYID" ../kmscon_*_source.changes
+          gpg --verify ../kmscon_*_source.changes
+
+      - name: dput to Launchpad PPA
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          cat > ~/.dput.cf <<'EOF'
+          [kmscon-ppa]
+          fqdn = ppa.launchpadcontent.net
+          method = ftp
+          incoming = /~dragon-elec/kmscon/ubuntu/
+          login = anonymous
+          allow_unsigned_uploads = 0
+          EOF
+          dput kmscon-ppa ../kmscon_*_source.changes
